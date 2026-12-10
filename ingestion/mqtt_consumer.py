@@ -1,28 +1,61 @@
 import json
+import logging
 import paho.mqtt.client as mqtt
+from ingestion.validator import validate_telemetry
+from ingestion.rejection_store import save_rejection
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(message)s"
+)
+logger = logging.getLogger(__name__)
 
 MQTT_BROKER = "localhost"
 MQTT_PORT = 1883
 MQTT_TOPIC = "telemetry/+/data"
 
+def reject_message(topic, reason, raw_payload):
+    try:
+        save_rejection(topic, reason, raw_payload)
+        logger.warning("REJECTED: %s | Topic: %s", reason, topic)
+    except OSError:
+        logger.exception("Could not save rejected message")
+
 
 def on_connect(client, userdata, flags, reason_code, properties):
-    print("Connected to MQTT broker")
+    logger.info("Connected to MQTT broker")
     client.subscribe(MQTT_TOPIC)
-    print(f"Subscribed to: {MQTT_TOPIC}")
-
+    logger.info("Subscribed to: %s", MQTT_TOPIC)
 
 def on_message(client, userdata, message):
-    payload = json.loads(message.payload.decode())
-    print("\nReceived telemetry:")
-    print(f"Topic: {message.topic}")
-    print(f"Data: {payload}")
+    raw_payload = message.payload.decode("utf-8", errors="replace")
 
+    try:
+        payload = json.loads(raw_payload)
+
+        if not isinstance(payload, dict):
+            reject_message(
+                message.topic, "Payload must be a JSON object", raw_payload
+            )
+            return
+
+        is_valid, reason = validate_telemetry(payload)
+
+        if is_valid:
+            logger.info(
+                "VALID | Device: %s | Tenant: %s",
+                payload["device_id"],
+                payload["tenant_id"]
+            )
+        else:
+            reject_message(message.topic, reason, raw_payload)
+
+    except json.JSONDecodeError:
+        reject_message(message.topic, "Malformed JSON", raw_payload)
 
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
 client.on_connect = on_connect
 client.on_message = on_message
 client.connect(MQTT_BROKER, MQTT_PORT)
-
-print("MQTT ingestion service started...")
+logger.info("MQTT ingestion service started")
 client.loop_forever()
