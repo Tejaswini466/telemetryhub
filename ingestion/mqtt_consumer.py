@@ -4,6 +4,7 @@ import paho.mqtt.client as mqtt
 from ingestion.validator import validate_telemetry
 from ingestion.rejection_store import save_rejection
 from ingestion.deduplication import is_duplicate
+from ingestion.event_ordering import classify_event
 
 logging.basicConfig(
     level=logging.INFO,
@@ -42,6 +43,7 @@ def on_message(client, userdata, message):
 
         is_valid, reason = validate_telemetry(payload)
 
+        
         if is_valid:
             duplicate = is_duplicate(
                 payload["tenant_id"],
@@ -54,14 +56,34 @@ def on_message(client, userdata, message):
                     "DUPLICATE | Device: %s | Timestamp: %s",
                     payload["device_id"],
                     payload["timestamp"]
-            )
-            return
+                )
+                return
 
-            logger.info(
-                "VALID | Device: %s | Tenant: %s",
+            event_status = classify_event(
+                payload["tenant_id"],
                 payload["device_id"],
-                payload["tenant_id"]
+                payload["timestamp"]
             )
+
+            if event_status == "LATE":
+                logger.warning(
+                    "LATE EVENT | Device: %s | Timestamp: %s",
+                    payload["device_id"],
+                    payload["timestamp"]
+                )
+            elif event_status == "OUT_OF_ORDER":
+                logger.warning(
+                    "OUT OF ORDER | Device: %s | Timestamp: %s",
+                    payload["device_id"],
+                    payload["timestamp"]
+                )
+            else:
+                logger.info(
+                    "VALID | Device: %s | Tenant: %s",
+                    payload["device_id"],
+                    payload["tenant_id"]
+                )
+
         else:
             reject_message(message.topic, reason, raw_payload)
 
