@@ -3,10 +3,8 @@ import logging
 import paho.mqtt.client as mqtt
 from ingestion.validator import validate_telemetry
 from ingestion.rejection_store import save_rejection
-from ingestion.deduplication import is_duplicate
-from ingestion.event_ordering import classify_event
 import sqlite3
-from ingestion.telemetry_store import store_telemetry
+from ingestion.telemetry_processor import process_telemetry
 
 logging.basicConfig(
     level=logging.INFO,
@@ -32,6 +30,7 @@ def on_connect(client, userdata, flags, reason_code, properties):
     logger.info("Subscribed to: %s", MQTT_TOPIC)
 
 
+
 def on_message(client, userdata, message):
     raw_payload = message.payload.decode("utf-8", errors="replace")
 
@@ -50,32 +49,21 @@ def on_message(client, userdata, message):
             reject_message(message.topic, reason, raw_payload)
             return
 
-        duplicate = is_duplicate(
-            payload["tenant_id"],
-            payload["device_id"],
-            payload["timestamp"]
-        )
+        try:
+            event_status = process_telemetry(payload)
 
-        if duplicate:
+        except sqlite3.Error:
+            logger.exception(
+                "PROCESSING ERROR | Device: %s",
+                payload["device_id"]
+            )
+            return
+
+        if event_status == "DUPLICATE":
             logger.warning(
                 "DUPLICATE | Device: %s | Timestamp: %s",
                 payload["device_id"],
                 payload["timestamp"]
-            )
-            return
-
-        event_status = classify_event(
-            payload["tenant_id"],
-            payload["device_id"],
-            payload["timestamp"]
-        )
-
-        try:
-            store_telemetry(payload)
-        except sqlite3.Error:
-            logger.exception(
-                "STORAGE ERROR | Device: %s",
-                payload["device_id"]
             )
             return
 
@@ -85,6 +73,7 @@ def on_message(client, userdata, message):
                 payload["device_id"],
                 payload["timestamp"]
             )
+
         elif event_status == "OUT_OF_ORDER":
             logger.warning(
                 "OUT OF ORDER | Device: %s | Timestamp: %s",
