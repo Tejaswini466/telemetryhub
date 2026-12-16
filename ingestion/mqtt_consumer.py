@@ -3,6 +3,7 @@ import logging
 import paho.mqtt.client as mqtt
 from ingestion.validator import validate_telemetry
 from ingestion.rejection_store import save_rejection
+from ingestion.deduplication import is_duplicate
 
 logging.basicConfig(
     level=logging.INFO,
@@ -42,6 +43,20 @@ def on_message(client, userdata, message):
         is_valid, reason = validate_telemetry(payload)
 
         if is_valid:
+            duplicate = is_duplicate(
+                payload["tenant_id"],
+                payload["device_id"],
+                payload["timestamp"]
+            )
+
+            if duplicate:
+                logger.warning(
+                    "DUPLICATE | Device: %s | Timestamp: %s",
+                    payload["device_id"],
+                    payload["timestamp"]
+            )
+            return
+
             logger.info(
                 "VALID | Device: %s | Tenant: %s",
                 payload["device_id"],
