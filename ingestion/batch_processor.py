@@ -2,6 +2,7 @@ import logging
 import threading
 import time
 from ingestion.telemetry_processor import process_batch
+from ingestion.anomaly_detector import AnomalyDetector
 
 logger = logging.getLogger(__name__)
 BATCH_SIZE = 10
@@ -11,6 +12,7 @@ class BatchProcessor:
         self.batch_size = batch_size
         self.buffer = []
         self.lock = threading.Lock()
+        self.anomaly_detector = AnomalyDetector()
 
     def add(self, payload):
         should_flush = False
@@ -34,6 +36,13 @@ class BatchProcessor:
             results = process_batch(batch)
 
             for payload, status in results:
+                anomalies = self.anomaly_detector.detect(payload)
+                if anomalies:
+                    logger.warning(
+                        "ANOMALY DETECTED | Device: %s | Types: %s",
+                        payload["device_id"],
+                        ", ".join(anomalies)
+                )
                 if status == "DUPLICATE":
                     logger.warning(
                         "DUPLICATE | Device: %s",
