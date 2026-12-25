@@ -229,3 +229,27 @@ def process_batch(batch: list[dict]) -> list[tuple[dict, str]]:
             results.append((data, event_status))
 
     return results
+
+def get_telemetry_for_tenant(tenant_id: str) -> list[dict]:
+    """Return telemetry belonging only to the requested tenant."""
+
+    if not tenant_id:
+        raise ValueError("tenant_id is required")
+
+    with sqlite3.connect(DB_FILE, timeout=10) as connection:
+        connection.row_factory = sqlite3.Row
+
+        rows = connection.execute("""
+            SELECT
+                tenant_id,
+                device_id,
+                event_timestamp,
+                temperature,
+                voltage,
+                ingested_at
+            FROM clean_telemetry
+            WHERE tenant_id = ?
+            ORDER BY event_timestamp DESC
+        """, (tenant_id,)).fetchall()
+
+        return [dict(row) for row in rows]
