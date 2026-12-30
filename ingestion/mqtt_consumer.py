@@ -4,6 +4,7 @@ import paho.mqtt.client as mqtt
 from ingestion.validator import validate_telemetry
 from ingestion.rejection_store import save_rejection
 from ingestion.batch_processor import BatchProcessor
+from ingestion.raw_store import save_raw_telemetry
 
 logging.basicConfig(
     level=logging.INFO,
@@ -34,7 +35,11 @@ def on_connect(client, userdata, flags, reason_code, properties):
 
 def on_message(client, userdata, message):
     raw_payload = message.payload.decode("utf-8", errors="replace")
-
+    try:
+        save_raw_telemetry(message.topic, raw_payload)
+    except Exception:
+        logger.exception("Could not save raw telemetry")
+        return
     try:
         payload = json.loads(raw_payload)
 
