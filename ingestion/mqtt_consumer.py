@@ -5,6 +5,7 @@ from ingestion.validator import validate_telemetry
 from ingestion.rejection_store import save_rejection
 from ingestion.batch_processor import BatchProcessor
 from ingestion.raw_store import save_raw_telemetry
+from ingestion.metrics import record_metric
 
 logging.basicConfig(
     level=logging.INFO,
@@ -20,6 +21,7 @@ MQTT_PORT = 1883
 MQTT_TOPIC = "telemetry/+/data"
 
 def reject_message(topic, reason, raw_payload):
+    record_metric("rejected")
     try:
         save_rejection(topic, reason, raw_payload)
         logger.warning("REJECTED: %s | Topic: %s", reason, topic)
@@ -35,6 +37,7 @@ def on_connect(client, userdata, flags, reason_code, properties):
 
 def on_message(client, userdata, message):
     raw_payload = message.payload.decode("utf-8", errors="replace")
+    record_metric("received")
     try:
         save_raw_telemetry(message.topic, raw_payload)
     except Exception:
@@ -56,6 +59,7 @@ def on_message(client, userdata, message):
             return
 
         batch_processor.add(payload)
+        record_metric("buffered")
 
         logger.info(
             "BUFFERED | Device: %s",
@@ -72,6 +76,7 @@ client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
 client.on_connect = on_connect
 client.on_message = on_message
 client.on_disconnect = on_disconnect
+
 client.connect(MQTT_BROKER, MQTT_PORT)
 logger.info("MQTT ingestion service started")
 client.loop_forever()
