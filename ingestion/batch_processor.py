@@ -3,6 +3,7 @@ import threading
 import time
 from ingestion.telemetry_processor import process_batch
 from ingestion.anomaly_detector import AnomalyDetector
+from ingestion.metrics import record_processing_time
 
 logger = logging.getLogger(__name__)
 BATCH_SIZE = 10
@@ -33,7 +34,16 @@ class BatchProcessor:
             self.buffer = []
 
         try:
+            start_time = time.perf_counter()
             results = process_batch(batch)
+            processing_time = (time.perf_counter() - start_time) * 1000
+            record_processing_time(processing_time)
+
+            logger.info(
+                "BATCH PERFORMANCE | Records: %s | Processing time: %.3f ms",
+                len(batch),
+                processing_time
+            )
 
             for payload, status in results:
                 anomalies = self.anomaly_detector.detect(payload)

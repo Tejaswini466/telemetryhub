@@ -45,3 +45,38 @@ def get_metrics():
             round(rejected / received * 100, 2) if received else 0
         )
     }
+
+def record_processing_time(milliseconds):
+    with sqlite3.connect(DB_FILE, timeout=10) as conn:
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS processing_metrics (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                processing_time_ms REAL NOT NULL,
+                recorded_at TEXT NOT NULL
+            )
+        """)
+        conn.execute("""
+            INSERT INTO processing_metrics
+            (processing_time_ms, recorded_at)
+            VALUES (?, ?)
+        """, (
+            milliseconds,
+            datetime.now(timezone.utc).isoformat()
+        ))
+
+
+def get_performance_metrics():
+    with sqlite3.connect(DB_FILE, timeout=10) as conn:
+        row = conn.execute("""
+            SELECT
+                COUNT(*),
+                AVG(processing_time_ms),
+                MAX(processing_time_ms)
+            FROM processing_metrics
+        """).fetchone()
+
+    return {
+        "processed_batches": row[0],
+        "average_processing_time_ms": round(row[1] or 0, 3),
+        "max_processing_time_ms": round(row[2] or 0, 3)
+    }
